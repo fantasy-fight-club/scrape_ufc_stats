@@ -37,8 +37,27 @@ def get_soup(url: str) -> BeautifulSoup:
     # create soup
     soup = BeautifulSoup(page.content, 'html.parser')
 
+    # ufcstats links to its own pages with relative urls (/event-details/...) since late November 2026,
+    # but the csvs and the importer use full urls (http://ufcstats.com/event-details/...)
+    for attribute in ('href', 'data-href'):
+        for tag in soup.find_all(attrs={attribute: True}):
+            if tag[attribute].startswith('/') and not tag[attribute].startswith('//'):
+                tag[attribute] = 'http://ufcstats.com' + tag[attribute]
+
     # return
     return soup
+
+
+# rows of an event page's fight table, each linking to its fight's page
+# until late November 2026 ufcstats marked them js-fight-details-click with a data-link url,
+# since then row-clickable with a data-href url
+def get_fight_rows(soup: BeautifulSoup) -> list:
+    return [row for row in soup.find_all('tr', class_='b-fight-details__table-row')
+            if row.get('data-link') or row.get('data-href')]
+
+
+def get_fight_row_url(row) -> str:
+    return row.get('data-link') or row.get('data-href')
 
 
 
@@ -113,8 +132,8 @@ def parse_fight_details(soup: BeautifulSoup, event_url: str) -> pd.DataFrame:
     # create empty list to store fight urls
     fight_urls = []
     # extract all fight detail urls for further parsing
-    for tag in soup.find_all('tr', class_='b-fight-details__table-row b-fight-details__table-row__hover js-fight-details-click'):
-        fight_urls.append(tag['data-link'])
+    for tag in get_fight_rows(soup):
+        fight_urls.append(get_fight_row_url(tag))
 
     # create an empty list to store fighters in an event
     fighters_in_event = []
@@ -232,7 +251,7 @@ def parse_upcoming_fight_details(soup: BeautifulSoup, event_url: str, upcoming_f
     # create empty list to store fights
     fights_in_event = []
     # loop through each bout, in page order
-    for bout_order, row in enumerate(soup.find_all('tr', class_='b-fight-details__table-row b-fight-details__table-row__hover js-fight-details-click'), start=1):
+    for bout_order, row in enumerate(get_fight_rows(soup), start=1):
         cols = row.find_all('td')
 
         # parse fighters' name and url, red corner first
@@ -254,7 +273,7 @@ def parse_upcoming_fight_details(soup: BeautifulSoup, event_url: str, upcoming_f
             'BLUE FIGHTER':fighters_names[1] if len(fighters_names) > 1 else '',
             'RED_FIGHTER_URL':fighters_urls[0] if len(fighters_urls) > 0 else '',
             'BLUE_FIGHTER_URL':fighters_urls[1] if len(fighters_urls) > 1 else '',
-            'URL':row['data-link'],
+            'URL':get_fight_row_url(row),
             'EVENT_URL':event_url
         })
 
